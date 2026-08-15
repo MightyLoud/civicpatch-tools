@@ -1,0 +1,66 @@
+name: 0. Audit 2468 office role loss
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "tools/audit_2468/**"
+      - ".github/workflows/audit-2468.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-data-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out civicpatch-tools
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check out pinned open-data
+        uses: actions/checkout@v7
+        with:
+          repository: CivicPatch/open-data
+          ref: c4ad6838ca0bccf1a90af42c2c7e3f7342567dbf
+          path: open-data
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Run audit tests
+        env:
+          PYTHONPATH: tools/audit_2468
+        run: |
+          mkdir -p audit_2468_ci
+          set -o pipefail
+          uv run --no-project \
+            --with-requirements tools/audit_2468/requirements.txt \
+            --with pytest \
+            pytest -q tools/audit_2468/test_audit_office_roles.py \
+            | tee audit_2468_ci/pytest.txt
+
+      - name: Run pinned public-data audit
+        run: |
+          set -o pipefail
+          uv run --no-project \
+            --with-requirements tools/audit_2468/requirements.txt \
+            python tools/audit_2468/audit_office_roles.py open-data \
+            --expected-commit c4ad6838ca0bccf1a90af42c2c7e3f7342567dbf \
+            --output-dir audit_2468_ci/results \
+            | tee audit_2468_ci/runner_stdout.json
+
+      - name: Upload read-only audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: civicpatch-2468-public-data-audit
+          path: audit_2468_ci
+          if-no-files-found: error
+          retention-days: 14
